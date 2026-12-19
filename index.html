@@ -60,11 +60,166 @@
         tag.replaceWith(replacement);
       });
     }
+
+    function initialPet(pets) {
+      const key = value => value.normalize('NFKC').trim().toLocaleLowerCase();
+      const fromLink = key(new URL(location.href).searchParams.get('pet') || '');
+      if (fromLink) {
+        const index = pets.findIndex(p => key(p.name) === fromLink || p.alias && key(p.alias) === fromLink);
+        if (index >= 0) return index;
+      }
+      let last;
+      try { last = localStorage.getItem('desk-pets:last'); } catch { /* storage is optional */ }
+      return Math.max(0, pets.findIndex(p => p.id === last));
+    }
   </script>
-  <link rel="stylesheet" href="./web/style.css?v=downloads" onerror="retryTag(this)">
-  <script defer src="./web/catalog.js?v=downloads" onerror="retryTag(this)"></script>
-  <script defer src="./web/player.js" onerror="retryTag(this)"></script>
-  <script defer src="./web/app.js?v=retry" onerror="retryTag(this)"></script>
+  <script>
+// Inlined only in the hosted build. The offline ZIP continues to use complete sheets.
+function installPetStream(hints) {
+  'use strict';
+  if (location.protocol === 'file:' || !window.fetch || !window.URL?.createObjectURL ||
+      !HTMLImageElement.prototype.decode || !hints.length) return;
+
+  const root = new URL('./', document.baseURI);
+  const storage = (async () => {
+    try { return await caches.open('desktop-pet:' + root.pathname + ':frames-v1'); }
+    catch { return null; } // Private mode and disabled storage must still allow streaming.
+  })();
+
+  async function decode(blob, src) {
+    // The URL identifies the exact compressed bytes. A corrupt cache hit must not survive a reload.
+    if (window.crypto?.subtle) {
+      const hash = await crypto.subtle.digest('SHA-256', await blob.arrayBuffer());
+      const prefix = Array.from(new Uint8Array(hash, 0, 10), n => n.toString(16).padStart(2, '0')).join('');
+      if (!src.endsWith('-' + prefix + '.webp')) throw Error('图像校验失败');
+    }
+    const image = new Image();
+    const url = URL.createObjectURL(blob);
+    try {
+      image.src = url;
+      await image.decode();
+      return image;
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  async function read(src, url, priority, signal) {
+    const cache = await storage;
+    const key = new URL(src, root).href;
+    if (cache && url === src) {
+      try {
+        const hit = await cache.match(key);
+        if (hit) return await decode(await hit.blob(), src);
+      } catch { await cache.delete(key).catch(() => {}); }
+    }
+    const response = await fetch(url, { signal, priority });
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    const blob = await response.blob();
+    const image = await decode(blob, src);
+    // Keep the stable key after a successful retry, never its cache-busting query.
+    if (cache && !signal.aborted) cache.put(key, new Response(blob)).catch(() => {});
+    return image;
+  }
+
+  // Start as soon as the HTML arrives. Share these requests with the player, even on a cache hit.
+  const initial = hints[initialPet(hints)];
+  const warm = new Map();
+  const priming = new AbortController();
+  initial.urls.forEach((url, i) => warm.set(url,
+    read(url, url, i ? 'auto' : 'high', priming.signal).catch(() => null)));
+
+  async function prune() {
+    const cache = await storage;
+    if (!cache) return;
+    const current = new Set(window.DESK_PETS.flatMap(p => (p.packs || []).map(pack => new URL(pack.src, root).href)));
+    for (const item of await cache.keys()) {
+      if (!current.has(item.url)) await cache.delete(item);
+    }
+  }
+
+  let started = false;
+  window.streamPet = function streamPet(pet, signal, events) {
+    if (!started) {
+      started = true;
+      if (initial.id !== pet.id) { priming.abort(); warm.clear(); }
+      signal.addEventListener('abort', () => priming.abort(), { once: true });
+      prune().catch(() => {});
+    }
+    const [w, h] = pet.cell;
+    const cells = new Map();
+    const jobs = pet.packs.map(({ src, ids, cols, rows }, index) => {
+      const job = { src, index, width: cols * w, height: rows * h, failures: 0 };
+      job.done = new Promise(resolve => { job.resolve = resolve; });
+      for (const id of ids) cells.set(id, job);
+      return job;
+    });
+    const sheet = {
+      cells,
+      // Start a chosen action immediately, even when the background queue is full.
+      need(frames, urgent = true) {
+        const missing = new Set();
+        for (const [id] of frames) {
+          const job = cells.get(id);
+          if (!job.image) missing.add(job);
+        }
+        if (!missing.size) return null;
+        if (urgent) for (const job of missing) {
+          job.urgent = true;
+          start(job, 'high');
+        }
+        return Promise.all([...missing].map(job => job.done));
+      }
+    };
+    let basic = false, loaded = 0, busy = 0, next = 2;
+    function pump() {
+      while (basic && busy < 3 && next < jobs.length) start(jobs[next++], 'low');
+    }
+    async function start(job, priority, url = job.src) {
+      if (signal.aborted || job.busy || job.wait || job.image) return;
+      job.busy = true;
+      busy++;
+      const early = warm.get(job.src);
+      warm.delete(job.src);
+      const image = await (early || read(job.src, url, priority, signal).catch(() => null));
+      job.busy = false;
+      busy--;
+      if (signal.aborted) return;
+      if (!image || image.naturalWidth !== job.width || image.naturalHeight !== job.height) {
+        job.wait = retryResource(job.src, ++job.failures, retryURL => {
+          job.wait = null;
+          if (job.index < 2) events.retrying();
+          start(job, job.urgent ? 'high' : priority, retryURL);
+        });
+        if (job.index < 2) events.failed(job.failures, job.wait.resume);
+        pump();
+        return;
+      }
+      job.image = image;
+      job.resolve();
+      loaded++;
+      if (job.index === 0) events.first(sheet);
+      if (!basic && jobs[0].image && (!jobs[1] || jobs[1].image)) {
+        basic = true;
+        events.ready(sheet);
+      }
+      if (loaded === jobs.length) events.complete();
+      pump();
+    }
+
+    signal.addEventListener('abort', () => {
+      for (const job of jobs) job.wait?.cancel();
+    }, { once: true });
+    start(jobs[0], 'high');
+    if (jobs[1]) start(jobs[1], 'auto');
+    warm.clear();
+  };
+}
+
+installPetStream([{"id":"p-1780fad26b3ac7","name":"水豚噜噜","alias":"lulu","urls":["./web/media/first-3c5b17e2592fd4d2a278.webp","./web/media/core-d11cf22d67c5652df37e.webp"]},{"id":"p-2af2841bd48e49","name":"Paddi","urls":["./web/media/first-0508b52a5da6303a116c.webp","./web/media/core-dec0190f04269f538373.webp"]}]);
+  </script>
+  <link rel="stylesheet" href="./web/style.css?v=fefc9e4cd7fd" onerror="retryTag(this)">
+  <script defer src="./web/catalog.js?v=8cc2fe0cdf71" onerror="retryTag(this)"></script>
+  <script defer src="./web/player.js?v=4054859ee8ea" onerror="retryTag(this)"></script>
+  <script defer src="./web/app.js?v=3fb26ac6c1bc" onerror="retryTag(this)"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">

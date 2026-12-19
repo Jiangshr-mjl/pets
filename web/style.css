@@ -203,6 +203,10 @@ svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; s
 .action[aria-pressed="true"] { color: #663a18; background: var(--active); }
 .action[aria-pressed="true"] span { font-weight: 600; }
 .action[aria-pressed="true"] canvas { transform: translateY(-2px) scale(1.055); }
+.room:has(.actor[data-mode="preview"][aria-busy="true"]) .action[aria-pressed="true"] {
+  cursor: progress; animation: waiting-action 1.25s ease-in-out .18s infinite;
+}
+@keyframes waiting-action { 50% { background-color: var(--honey); } }
 .action:focus-visible { outline-width: 2px; outline-offset: -1px; }
 .action:focus-visible canvas { transform: none; }
 .action:active canvas { transform: scale(.94); }

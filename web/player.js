@@ -11,6 +11,9 @@
   // Use the original cell, including its transparent margins. All frames share a baseline.
   function paint(canvas, sheet, pet, frame) {
     const [w, h] = pet.cell;
+    const [i] = frame;
+    const image = sheet.cells ? sheet.cells.get(i).image : sheet;
+    if (!image) return;
     // Sample onto the physical target pixels once, especially for the small dock previews.
     const scale = Math.min(2, (canvas.clientHeight || h) * devicePixelRatio / h);
     const width = Math.round(w * scale), height = Math.round(h * scale);
@@ -19,10 +22,10 @@
       canvas.height = height;
     }
     const ctx = canvas.getContext('2d');
-    const [i] = frame;
     ctx.imageSmoothingQuality = 'high';
     ctx.clearRect(0, 0, width, height);
-    ctx.drawImage(sheet, i % pet.columns * w, Math.floor(i / pet.columns) * h, w, h, 0, 0, width, height);
+    // Read the original cell directly, without a second canvas resampling step.
+    ctx.drawImage(image, i % pet.columns * w, Math.floor(i / pet.columns) * h, w, h, 0, 0, width, height);
   }
 
   class Player {
@@ -136,12 +139,29 @@
 
     // One scheduled frame per player. A mode change invalidates the previous sequence.
     enter(mode) {
+      this.waiting = null;
+      this.actor.removeAttribute('aria-busy');
       clearTimeout(this.timer);
       cancelAnimationFrame(this.raf);
       clearTimeout(this.hoverTimer);
       this.next = this.trip = null;
       if (this.mode === 'preview') this.onPreview(null);
       this.actor.dataset.mode = this.mode = mode;
+    }
+
+    // The timing of an action starts when all of its frames are available.
+    // A newer gesture or a different pet always supersedes an earlier wait.
+    whenReady(frames, run, urgent = true) {
+      const pending = this.sheet.need?.(frames, urgent);
+      if (!pending) return run();
+      this.waiting = run;
+      this.actor.setAttribute('aria-busy', 'true');
+      pending.then(() => {
+        if (this.waiting !== run) return;
+        this.waiting = null;
+        this.actor.removeAttribute('aria-busy');
+        run();
+      });
     }
 
     after(ms, step) {
@@ -203,7 +223,7 @@
           this.enter('sleep');
           this.after(3100 + Math.random() * 1450, () => this.wake(false));
         };
-        nod();
+        this.whenReady(this.idle.frames, nod, false);
       } else if (turn === 1 || turn === 3 || turn === 5) {
         const b = this.bounds;
         const sign = this.x >= (b.minX + b.maxX) / 2 ? -1 : 1;
@@ -226,7 +246,7 @@
         this.draw(action.frames[i], action.state);
         this.after(action.times[i], tick);
       };
-      tick();
+      this.whenReady(action.frames, tick, mode !== 'auto');
     }
 
     preview(action) {
@@ -250,10 +270,12 @@
       this.enter('wake');
       const frames = this.idle.frames;
       const start = this.pet.sleep.wake;
-      this.draw(frames[start], 'idle');
-      this.after(tapped ? 740 : 420, () => {
-        this.draw(frames[Math.min(start + 1, frames.length - 1)], 'idle');
-        this.after(330, () => this.rest());
+      this.whenReady(frames, () => {
+        this.draw(frames[start], 'idle');
+        this.after(tapped ? 740 : 420, () => {
+          this.draw(frames[Math.min(start + 1, frames.length - 1)], 'idle');
+          this.after(330, () => this.rest());
+        });
       });
     }
 
@@ -273,7 +295,8 @@
         return;
       }
       if (this.mode !== 'look') this.enter('look');
-      this.draw(looks[sectors(dx, dy, looks.length)], 'look');
+      this.gaze = looks[sectors(dx, dy, looks.length)];
+      if (!this.waiting) this.whenReady([this.gaze], () => this.draw(this.gaze, 'look'));
       this.after(1300, () => this.rest());
     }
 
@@ -287,6 +310,7 @@
 
     roll(action) {
       if (this.rolling === action) return;
+      this.enter('drag');
       this.rolling = action;
       let i = 0;
       const tick = () => {
@@ -295,7 +319,7 @@
         i = (i + 1) % action.frames.length;
         this.after(ms, tick);
       };
-      tick();
+      this.whenReady(action.frames, tick);
     }
 
     go(x, y, auto) {
@@ -314,9 +338,13 @@
       const speed = auto ? .36 : .75;
       const duration = clamp(distance / speed + 290, auto ? 890 : 470, auto ? 1860 : 1400);
       const rounds = clamp(Math.round(duration / cycle), 1, 3);
-      this.trip = { x: this.x, y: this.y, dx, dy, auto, action, duration, cycle, rounds, start: performance.now() };
-      this.draw(action.frames[0], action.state);
-      this.raf = requestAnimationFrame(t => this.advance(t));
+      this.whenReady(action.frames, () => {
+        if (auto && this.paused) return this.rest();
+        const start = this.suspended ? this.stopped : performance.now();
+        this.trip = { x: this.x, y: this.y, dx, dy, auto, action, duration, cycle, rounds, start };
+        this.draw(action.frames[0], action.state);
+        if (!this.suspended) this.raf = requestAnimationFrame(t => this.advance(t));
+      }, !auto);
     }
 
     advance(now) {

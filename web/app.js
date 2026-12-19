@@ -26,7 +26,7 @@
     for (const button of strip.children) button.setAttribute('aria-pressed', String(button.dataset.action === state));
   });
   let current = -1, requested = -1;
-  let selection, portraits, retryNow;
+  let selection, active, portraits, retryNow;
   let noticeTimer, loadingTimer, stopThumbnail, arrival;
   let fitCovers = () => {};
   let closing = false;
@@ -190,17 +190,28 @@
     $('notice').hidden = true;
     $('loader').hidden = true;
     $('initial').hidden = true;
-    field.setAttribute('aria-busy', String(index !== current));
-    if (index === current) return;
-    selection = new AbortController();
+    const loading = index !== current || field.dataset.stage === 'first';
+    field.setAttribute('aria-busy', String(loading));
+    if (!loading) return;
     loadingTimer = setTimeout(() => { $('loader').hidden = false; }, 180);
-    loadImage(new Image(), pet.sheet, selection.signal, {
-      valid: image => image.naturalWidth === pet.columns * pet.cell[0] && image.naturalHeight === pet.rows * pet.cell[1],
+    if (index === current) return;
+    const controller = selection = new AbortController();
+    function activate(sheet) {
+      active?.abort();
+      active = controller;
+      selection = retryNow = null;
+      $('initial').hidden = $('notice').hidden = true;
+      field.dataset.stage = 'first';
+      showPet(index, direction, sheet);
+    }
+    const events = {
       retrying() {
+        if (selection !== controller) return;
         retryNow = null;
         $('retry').disabled = true;
       },
       failed(count, retry) {
+        if (selection && selection !== controller) return;
         if (current < 0) {
           clearTimeout(loadingTimer);
           $('loader').hidden = true;
@@ -209,17 +220,35 @@
           empty('正在自动重试…', true);
         } else if (count === 1) {
           syncDownload(false);
-          message('正在自动重试，可继续和当前桌宠玩');
+          message(current === index ? '正在自动重试加载动作' : '正在自动重试，可继续和当前桌宠玩');
         }
       },
+      first(sheet) {
+        // Show the initial pose immediately. During a switch the previous pet stays playable.
+        if (current < 0) activate(sheet);
+      },
       ready(sheet) {
-        selection = retryNow = null;
+        if (active !== controller) activate(sheet);
+        renderActions(pet, sheet);
+        field.dataset.stage = 'core';
+        if (selection) return;
         clearTimeout(loadingTimer);
         $('loader').hidden = $('initial').hidden = $('notice').hidden = true;
         field.setAttribute('aria-busy', 'false');
-        showPet(index, direction, sheet);
+      },
+      complete() {
+        if (active === controller) field.dataset.stage = 'full';
       }
-    });
+    };
+    if (window.streamPet && pet.packs?.length) {
+      window.streamPet(pet, controller.signal, events);
+    } else {
+      loadImage(new Image(), pet.sheet, controller.signal, {
+        ...events,
+        valid: image => image.naturalWidth === pet.columns * pet.cell[0] && image.naturalHeight === pet.rows * pet.cell[1],
+        ready(sheet) { events.ready(sheet); events.complete(); }
+      });
+    }
   }
 
   function showPet(index, direction, sheet) {
@@ -229,7 +258,6 @@
     syncDownload();
     stopThumbnail?.();
     player.setPet(pet, sheet);
-    renderActions(pet, sheet);
     $('autonomy').disabled = false;
     $('announcement').textContent = pet.name;
     if (gallery.open && !closing) markChoice();
@@ -265,8 +293,9 @@
     const label = document.createElement('span');
     label.textContent = action.label;
     button.append(canvas, label);
-    let timer;
+    let timer, pending;
     const stop = () => {
+      pending = null;
       clearTimeout(timer);
       if (stopThumbnail === stop) stopThumbnail = null;
       cover();
@@ -281,7 +310,10 @@
         timer = setTimeout(tick, action.times[i]);
         i = (i + 1) % action.frames.length;
       };
-      tick();
+      const frames = sheet.need?.(action.frames, false);
+      if (!frames) return tick();
+      pending = tick;
+      frames.then(() => { if (pending === tick) tick(); });
     }
     button.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !e.buttons) start(); });
     button.addEventListener('pointerleave', stop);
@@ -515,11 +547,8 @@
   $('prev').hidden = $('next').hidden = pets.length < 2;
   $('browse').disabled = !pets.length;
   if (pets.length) {
-    let last;
-    try { last = localStorage.getItem('desk-pets:last'); } catch { /* private browsing */ }
-    const fromLink = normalize(direct.searchParams.get('pet') || '');
-    const initial = keys.findIndex(names => names.includes(fromLink));
-    select(initial >= 0 ? initial : Math.max(0, pets.findIndex(pet => pet.id === last)));
+    // A tab can still have the previous HTML during a Pages rollout.
+    select(window.initialPet?.(pets) ?? 0);
   } else {
     field.setAttribute('aria-busy', 'false');
     empty('暂时没有可展示的桌宠', false);
