@@ -24,10 +24,47 @@
   <link rel="icon" type="image/png" sizes="180x180" href="./web/pets.png?v=wordmark">
   <link rel="icon" type="image/svg+xml" sizes="any" href="./web/icon.svg?v=wordmark">
   <link rel="apple-touch-icon" sizes="180x180" href="./web/pets.png?v=wordmark">
-  <link rel="stylesheet" href="./web/style.css?v=downloads">
-  <script defer src="./web/catalog.js?v=downloads"></script>
-  <script defer src="./web/player.js"></script>
-  <script defer src="./web/app.js?v=downloads"></script>
+  <script>
+    // This must be available even if one of the startup scripts fails to download.
+    function retryResource(src, failures, load) {
+      const delay = 1000 * 2 ** Math.min(failures - 1, 3);
+      let timer = setTimeout(resume, delay);
+      window.addEventListener('online', resume);
+      function cancel() {
+        clearTimeout(timer);
+        timer = null;
+        window.removeEventListener('online', resume);
+      }
+      function resume() {
+        // The timer, a click and a reconnect may all arrive at once.
+        if (timer === null) return;
+        cancel();
+        const url = new URL(src, document.baseURI);
+        if (url.protocol !== 'file:') url.searchParams.set('retry', Date.now() + '-' + failures);
+        load(url.href);
+      }
+      return { cancel, resume };
+    }
+
+    function retryTag(tag, failures = 1) {
+      const style = tag.localName === 'link';
+      retryResource(style ? tag.href : tag.src, failures, url => {
+        const replacement = document.createElement(tag.localName);
+        replacement.onerror = () => retryTag(replacement, failures + 1);
+        if (style) {
+          replacement.rel = 'stylesheet';
+          replacement.href = url;
+        } else {
+          replacement.src = url;
+        }
+        tag.replaceWith(replacement);
+      });
+    }
+  </script>
+  <link rel="stylesheet" href="./web/style.css?v=downloads" onerror="retryTag(this)">
+  <script defer src="./web/catalog.js?v=downloads" onerror="retryTag(this)"></script>
+  <script defer src="./web/player.js" onerror="retryTag(this)"></script>
+  <script defer src="./web/app.js?v=retry" onerror="retryTag(this)"></script>
 </head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
@@ -103,7 +140,7 @@
         <svg aria-hidden="true"><use href="#right"></use></svg>
       </button>
       <div class="message" id="initial" role="status" hidden>
-        <span id="initial-text"></span><button type="button" class="retry" id="retry" hidden>重试</button>
+        <span id="initial-text"></span><button type="button" class="retry" id="retry" hidden>立即重试</button>
       </div>
       <div id="loader" role="status" aria-label="正在载入桌宠" hidden><i></i><i></i><i></i></div>
     </section>

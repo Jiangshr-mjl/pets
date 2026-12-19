@@ -1,5 +1,14 @@
-(() => {
+(function start() {
   'use strict';
+
+  // A retried script may arrive out of order. Start only once the DOM and both dependencies are ready.
+  if (document.readyState === 'loading' || !window.DeskPlayer || !window.DESK_PETS) {
+    document.addEventListener('DOMContentLoaded', start);
+    document.addEventListener('load', start, true);
+    return;
+  }
+  document.removeEventListener('DOMContentLoaded', start);
+  document.removeEventListener('load', start, true);
 
   const { Player, paint, motion } = window.DeskPlayer;
   const pets = Array.isArray(window.DESK_PETS) ? window.DESK_PETS : [];
@@ -16,7 +25,8 @@
   const player = new Player(field, state => {
     for (const button of strip.children) button.setAttribute('aria-pressed', String(button.dataset.action === state));
   });
-  let current = -1, requested = -1, ticket = 0;
+  let current = -1, requested = -1;
+  let selection, portraits, retryNow;
   let noticeTimer, loadingTimer, stopThumbnail, arrival;
   let fitCovers = () => {};
   let closing = false;
@@ -46,7 +56,7 @@
   }
 
   // Keep the link bound to the displayed character, including failed or superseded switches.
-  function syncDownload() {
+  function syncDownload(pending = current !== requested) {
     hideInstall();
     const pet = pets[current], pack = pet?.download;
     const available = pack && /^[A-Za-z0-9_-]+-Codex-V[1-9]\.zip$/.test(pack.file);
@@ -54,7 +64,6 @@
     download.removeAttribute('href');
     download.removeAttribute('download');
     if (!available) return;
-    const pending = current !== requested;
     download.setAttribute('aria-disabled', String(pending));
     download.setAttribute('aria-label', '下载桌宠 ' + pet.name);
     download.title = pending ? '正在切换桌宠' : pet.name + ' · Codex ZIP · ' + (pack.bytes / 1e6).toFixed(2) + ' MB';
@@ -130,25 +139,38 @@
   pause(motion.matches);
   visibility();
 
-  // Decode the requested atlas in isolation. Commit the name, stage and actions together.
-  function load(pet) {
-    return new Promise((resolve, reject) => {
-      const image = new Image();
-      const expired = setTimeout(() => reject(new Error('timeout')), 15000);
-      image.decoding = 'async';
-      image.onload = async () => {
-        try {
-          if (image.naturalWidth !== pet.columns * pet.cell[0] || image.naturalHeight !== pet.rows * pet.cell[1]) {
-            throw new Error('grid');
-          }
-          await image.decode?.();
-          resolve(image);
-        } catch (e) { reject(e); }
-        finally { clearTimeout(expired); }
-      };
-      image.onerror = () => { clearTimeout(expired); reject(new Error('image')); };
-      image.src = pet.sheet;
-    });
+  // A request has no deadline. Only a confirmed failure starts the backoff.
+  function loadImage(image, src, signal, { valid, ready, failed, retrying } = {}) {
+    let failures = 0, pending;
+    image.decoding = 'async';
+    function retry() {
+      if (signal.aborted || pending) return;
+      pending = retryResource(src, ++failures, url => {
+        pending = null;
+        retrying?.();
+        image.src = url;
+      });
+      failed?.(failures, pending.resume);
+    }
+    function detach() {
+      pending?.cancel();
+      image.onload = image.onerror = null;
+      signal.removeEventListener('abort', cancel);
+    }
+    function cancel() {
+      detach();
+      image.removeAttribute('src');
+    }
+    signal.addEventListener('abort', cancel, { once:true });
+    image.onerror = retry;
+    image.onload = async () => {
+      if (valid && !valid(image)) return retry();
+      try { await image.decode?.(); } catch { retry(); return; }
+      if (signal.aborted) return;
+      detach();
+      ready?.(image);
+    };
+    image.src = src;
   }
 
   function empty(text, retry) {
@@ -157,8 +179,10 @@
     $('retry').hidden = !retry;
   }
 
-  async function select(index, direction = 0) {
-    const id = ++ticket;
+  function select(index, direction = 0) {
+    if (selection && index === requested) return;
+    selection?.abort();
+    selection = retryNow = null;
     requested = index;
     syncDownload();
     const pet = pets[index];
@@ -168,27 +192,38 @@
     $('initial').hidden = true;
     field.setAttribute('aria-busy', String(index !== current));
     if (index === current) return;
+    selection = new AbortController();
     loadingTimer = setTimeout(() => { $('loader').hidden = false; }, 180);
-    let sheet;
-    try { sheet = await load(pet); }
-    catch {
-      if (id === ticket) {
-        if (current < 0) empty('这只桌宠暂时无法加载', true);
-        else {
-          requested = current;
-          syncDownload();
-          message('加载失败，已保留当前桌宠');
+    loadImage(new Image(), pet.sheet, selection.signal, {
+      valid: image => image.naturalWidth === pet.columns * pet.cell[0] && image.naturalHeight === pet.rows * pet.cell[1],
+      retrying() {
+        retryNow = null;
+        $('retry').disabled = true;
+      },
+      failed(count, retry) {
+        if (current < 0) {
+          clearTimeout(loadingTimer);
+          $('loader').hidden = true;
+          retryNow = retry;
+          $('retry').disabled = false;
+          empty('正在自动重试…', true);
+        } else if (count === 1) {
+          syncDownload(false);
+          message('正在自动重试，可继续和当前桌宠玩');
         }
-      }
-      return;
-    } finally {
-      if (id === ticket) {
+      },
+      ready(sheet) {
+        selection = retryNow = null;
         clearTimeout(loadingTimer);
-        $('loader').hidden = true;
+        $('loader').hidden = $('initial').hidden = $('notice').hidden = true;
         field.setAttribute('aria-busy', 'false');
+        showPet(index, direction, sheet);
       }
-    }
-    if (id !== ticket) return;
+    });
+  }
+
+  function showPet(index, direction, sheet) {
+    const pet = pets[index];
     const first = current < 0;
     current = index;
     syncDownload();
@@ -220,7 +255,7 @@
 
   $('prev').addEventListener('click', () => step(-1));
   $('next').addEventListener('click', () => step(1));
-  $('retry').addEventListener('click', () => select(requested));
+  $('retry').addEventListener('click', () => retryNow?.());
 
   function thumbnail(button, action, pet, sheet) {
     const canvas = document.createElement('canvas');
@@ -369,6 +404,8 @@
   }
 
   function search() {
+    portraits?.abort();
+    portraits = new AbortController();
     const value = normalize(input.value);
     const list = document.createDocumentFragment();
     pets.forEach((pet, index) => {
@@ -381,9 +418,10 @@
       face.alt = '';
       face.draggable = false;
       face.loading = 'lazy';
-      face.decoding = 'async';
-      face.onerror = () => { face.style.visibility = 'hidden'; };
-      face.src = pet.avatar;
+      loadImage(face, pet.avatar, portraits.signal, {
+        failed: () => { face.style.visibility = 'hidden'; },
+        ready: () => { face.style.visibility = ''; }
+      });
       const name = document.createElement('span');
       name.dir = 'auto';
       name.textContent = pet.name;
@@ -413,6 +451,7 @@
     closing = true;
     gallery.classList.add('closing');
     const finish = () => {
+      portraits?.abort();
       gallery.close();
       gallery.classList.remove('closing');
       closing = false;
