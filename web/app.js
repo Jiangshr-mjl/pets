@@ -1,0 +1,419 @@
+(() => {
+  'use strict';
+
+  const { Player, paint, motion } = window.DeskPlayer;
+  const pets = Array.isArray(window.DESK_PETS) ? window.DESK_PETS : [];
+  const normalize = text => text.normalize('NFKC').trim().toLocaleLowerCase();
+  const keys = pets.map(pet => [pet.name, pet.alias].filter(Boolean).map(normalize));
+  const direct = new URL(location.href);
+  const $ = id => document.getElementById(id);
+  const room = document.querySelector('.room');
+  const dock = $('dock'), strip = $('actions'), field = $('field'), gallery = $('gallery');
+  const positionBar = dock.querySelector('.scroll-position');
+  const input = $('query'), results = $('results');
+  const compact = matchMedia('(max-width: 760px), (pointer: coarse)');
+  const player = new Player(field, state => {
+    for (const button of strip.children) button.setAttribute('aria-pressed', String(button.dataset.action === state));
+  });
+  let current = -1, requested = -1, ticket = 0;
+  let noticeTimer, loadingTimer, stopThumbnail, arrival;
+  let fitCovers = () => {};
+  let closing = false;
+
+  function message(text) {
+    clearTimeout(noticeTimer);
+    $('notice').textContent = text;
+    $('notice').hidden = false;
+    noticeTimer = setTimeout(() => { $('notice').hidden = true; }, 2800);
+  }
+
+  function icon(button, name, title) {
+    button.querySelector('use').setAttribute('href', '#' + name);
+    button.setAttribute('aria-label', title);
+    button.title = title;
+  }
+
+  function pause(value) {
+    player.pause(value);
+    const button = $('autonomy');
+    button.dataset.paused = value;
+    icon(button, value ? 'play' : 'pause', value ? '恢复自由活动' : '暂停自由活动');
+  }
+
+  function visibility() {
+    const suspended = document.hidden || gallery.open;
+    if (suspended) stopThumbnail?.();
+    player.suspend(suspended);
+  }
+
+  function syncFullscreen() {
+    const active = Boolean(document.fullscreenElement);
+    icon($('fullscreen'), active ? 'collapse' : 'expand', active ? '退出全屏' : '全屏');
+  }
+
+  if (document.fullscreenEnabled && document.documentElement.requestFullscreen) {
+    $('fullscreen').hidden = false;
+    $('fullscreen').addEventListener('click', async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch {
+        message('当前浏览器无法切换全屏');
+      }
+    });
+    document.addEventListener('fullscreenchange', syncFullscreen);
+  }
+  $('autonomy').addEventListener('click', () => pause(!player.paused));
+  motion.addEventListener('change', () => pause(motion.matches));
+  document.addEventListener('visibilitychange', visibility);
+  pause(motion.matches);
+  visibility();
+
+  // Decode the requested atlas in isolation. Commit the name, stage and actions together.
+  function load(pet) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      const expired = setTimeout(() => reject(new Error('timeout')), 15000);
+      image.decoding = 'async';
+      image.onload = async () => {
+        try {
+          if (image.naturalWidth !== pet.columns * pet.cell[0] || image.naturalHeight !== pet.rows * pet.cell[1]) {
+            throw new Error('grid');
+          }
+          await image.decode?.();
+          resolve(image);
+        } catch (e) { reject(e); }
+        finally { clearTimeout(expired); }
+      };
+      image.onerror = () => { clearTimeout(expired); reject(new Error('image')); };
+      image.src = pet.sheet;
+    });
+  }
+
+  function empty(text, retry) {
+    $('initial-text').textContent = text;
+    $('initial').hidden = false;
+    $('retry').hidden = !retry;
+  }
+
+  async function select(index, direction = 0) {
+    const id = ++ticket;
+    requested = index;
+    const pet = pets[index];
+    clearTimeout(loadingTimer);
+    $('notice').hidden = true;
+    $('loader').hidden = true;
+    $('initial').hidden = true;
+    field.setAttribute('aria-busy', String(index !== current));
+    if (index === current) return;
+    loadingTimer = setTimeout(() => { $('loader').hidden = false; }, 180);
+    let sheet;
+    try { sheet = await load(pet); }
+    catch {
+      if (id === ticket) {
+        if (current < 0) empty('这只桌宠暂时无法加载', true);
+        else {
+          requested = current;
+          message('加载失败，已保留当前桌宠');
+        }
+      }
+      return;
+    } finally {
+      if (id === ticket) {
+        clearTimeout(loadingTimer);
+        $('loader').hidden = true;
+        field.setAttribute('aria-busy', 'false');
+      }
+    }
+    if (id !== ticket) return;
+    const first = current < 0;
+    current = index;
+    stopThumbnail?.();
+    player.setPet(pet, sheet);
+    renderActions(pet, sheet);
+    $('autonomy').disabled = false;
+    $('announcement').textContent = pet.name;
+    if (gallery.open && !closing) markChoice();
+    arrival?.cancel();
+    if (!motion.matches && player.actor.animate) {
+      const offset = first ? 0 : direction * Math.min(62, innerWidth * .08);
+      arrival = player.actor.animate([
+        { opacity: .15, translate: offset + 'px ' + (offset ? 0 : 12) + 'px' },
+        { opacity: 1, translate: '0px 0px' }
+      ], { duration: 330, easing: 'cubic-bezier(.16, 1, .3, 1)' });
+    }
+    try { localStorage.setItem('desk-pets:last', pet.id); } catch { /* file mode may deny storage */ }
+    if (direct.searchParams.has('pet')) {
+      direct.searchParams.set('pet', pet.alias || pet.name);
+      try { history.replaceState(null, '', direct); } catch { /* local file origin */ }
+    }
+  }
+
+  function step(delta) {
+    if (pets.length < 2) return;
+    select((requested + delta + pets.length) % pets.length, delta);
+  }
+
+  $('prev').addEventListener('click', () => step(-1));
+  $('next').addEventListener('click', () => step(1));
+  $('retry').addEventListener('click', () => select(requested));
+
+  function thumbnail(button, action, pet, sheet) {
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.style.aspectRatio = pet.cell.join(' / ');
+    const cover = () => paint(canvas, sheet, pet, action.frames[action.cover]);
+    const label = document.createElement('span');
+    label.textContent = action.label;
+    button.append(canvas, label);
+    let timer;
+    const stop = () => {
+      clearTimeout(timer);
+      if (stopThumbnail === stop) stopThumbnail = null;
+      cover();
+    };
+    function start() {
+      if (motion.matches || player.suspended) return;
+      stopThumbnail?.();
+      stopThumbnail = stop;
+      let i = 0;
+      const tick = () => {
+        paint(canvas, sheet, pet, action.frames[i]);
+        timer = setTimeout(tick, action.times[i]);
+        i = (i + 1) % action.frames.length;
+      };
+      tick();
+    }
+    button.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !e.buttons) start(); });
+    button.addEventListener('pointerleave', stop);
+    button.addEventListener('focus', () => { if (button.matches(':focus-visible')) start(); });
+    button.addEventListener('blur', stop);
+    return () => {
+      if (stopThumbnail !== stop) cover();
+      if (label.scrollWidth > label.clientWidth + 1) button.title = action.label;
+      else button.removeAttribute('title');
+    };
+  }
+
+  function renderActions(pet, sheet) {
+    const list = document.createDocumentFragment();
+    const covers = [];
+    for (const action of pet.actions) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'action';
+      button.dataset.action = action.state;
+      button.setAttribute('aria-pressed', 'false');
+      covers.push(thumbnail(button, action, pet, sheet));
+      button.addEventListener('click', () => {
+        player.preview(action);
+        $('announcement').textContent = pet.name + '，' + action.label;
+      });
+      list.appendChild(button);
+    }
+    strip.replaceChildren(list);
+    strip.scrollLeft = 0;
+    dock.hidden = false;
+    updateStrip();
+    fitCovers = () => covers.forEach(render => render());
+    fitCovers();
+  }
+
+  function updateStrip() {
+    if (dock.hidden) return;
+    const arrows = !compact.matches && strip.scrollWidth > dock.clientWidth + 1;
+    $('earlier').hidden = $('later').hidden = !arrows;
+    const before = strip.scrollLeft > 1;
+    const after = strip.scrollWidth - strip.clientWidth - strip.scrollLeft > 1;
+    $('earlier').disabled = !before;
+    $('later').disabled = !after;
+    strip.classList.toggle('fade-left', before);
+    strip.classList.toggle('fade-right', after);
+    positionBar.hidden = !compact.matches || !(before || after);
+    if (!positionBar.hidden) {
+      const amount = Math.max(.15, strip.clientWidth / strip.scrollWidth);
+      const progress = Math.min(1, Math.max(0, strip.scrollLeft / (strip.scrollWidth - strip.clientWidth)));
+      positionBar.firstElementChild.style.width = amount * 100 + '%';
+      positionBar.firstElementChild.style.transform = 'translateX(' + (1 - amount) * progress * 100 / amount + '%)';
+    }
+  }
+
+  function scroll(delta) {
+    strip.scrollBy({ left: delta * strip.clientWidth * .83, behavior: motion.matches ? 'instant' : 'smooth' });
+  }
+
+  $('earlier').addEventListener('click', () => scroll(-1));
+  $('later').addEventListener('click', () => scroll(1));
+  strip.addEventListener('scroll', updateStrip, { passive: true });
+  new ResizeObserver(() => { updateStrip(); fitCovers(); }).observe(dock);
+  compact.addEventListener('change', updateStrip);
+  strip.addEventListener('wheel', e => {
+    if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || strip.scrollWidth <= strip.clientWidth) return;
+    e.preventDefault();
+    strip.scrollLeft += e.deltaY * (e.deltaMode === 1 ? 18 : 1);
+  }, { passive: false });
+
+  // Native touch panning keeps its momentum. On a mouse, only capture after a real drag.
+  let pan, skipClick = false;
+  strip.addEventListener('pointerdown', e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    skipClick = false;
+    pan = { id: e.pointerId, x: e.clientX, y: e.clientY, left: strip.scrollLeft };
+  });
+  strip.addEventListener('pointermove', e => {
+    if (e.pointerId !== pan?.id) return;
+    const dx = e.clientX - pan.x, dy = e.clientY - pan.y;
+    if (!skipClick && Math.hypot(dx, dy) < 7) return;
+    skipClick = true;
+    if (e.pointerType !== 'mouse' || strip.scrollWidth <= strip.clientWidth) return;
+    if (!strip.hasPointerCapture(e.pointerId)) {
+      strip.setPointerCapture(e.pointerId);
+      strip.classList.add('drag-scroll');
+      stopThumbnail?.();
+    }
+    strip.scrollLeft = pan.left - dx;
+  });
+  function endPan(e) {
+    if (e.pointerId !== pan?.id) return;
+    pan = null;
+    strip.classList.remove('drag-scroll');
+  }
+  window.addEventListener('pointerup', endPan);
+  window.addEventListener('pointercancel', endPan);
+  strip.addEventListener('click', e => {
+    if (e.detail && skipClick) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }, true);
+
+  function markChoice() {
+    for (const choice of results.children) {
+      const selected = Number(choice.dataset.index) === current;
+      choice.setAttribute('aria-current', String(selected));
+      const check = choice.querySelector('svg');
+      if (!selected) check?.remove();
+      else if (!check) {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        svg.setAttribute('aria-hidden', 'true');
+        const use = document.createElementNS(svg.namespaceURI, 'use');
+        use.setAttribute('href', '#check');
+        svg.appendChild(use);
+        choice.appendChild(svg);
+      }
+    }
+  }
+
+  function search() {
+    const value = normalize(input.value);
+    const list = document.createDocumentFragment();
+    pets.forEach((pet, index) => {
+      if (!keys[index].some(key => key.includes(value))) return;
+      const choice = document.createElement('button');
+      choice.type = 'button';
+      choice.className = 'choice';
+      choice.dataset.index = index;
+      const face = new Image();
+      face.alt = '';
+      face.draggable = false;
+      face.loading = 'lazy';
+      face.decoding = 'async';
+      face.onerror = () => { face.style.visibility = 'hidden'; };
+      face.src = pet.avatar;
+      const name = document.createElement('span');
+      name.dir = 'auto';
+      name.textContent = pet.name;
+      choice.append(face, name);
+      choice.addEventListener('click', () => dismiss(index));
+      list.appendChild(choice);
+    });
+    results.replaceChildren(list);
+    results.scrollTop = 0;
+    markChoice();
+    $('no-results').hidden = Boolean(results.childElementCount);
+    $('clear').hidden = !input.value;
+  }
+
+  function browse() {
+    if (!pets.length || gallery.open) return;
+    input.value = '';
+    search();
+    gallery.showModal();
+    visibility();
+    if (!compact.matches) input.focus({ preventScroll: true });
+    results.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function dismiss(index) {
+    if (closing || !gallery.open) return;
+    closing = true;
+    gallery.classList.add('closing');
+    const finish = () => {
+      gallery.close();
+      gallery.classList.remove('closing');
+      closing = false;
+      visibility();
+      if (Number.isInteger(index)) select(index, Math.sign(index - current));
+    };
+    if (motion.matches) finish();
+    else setTimeout(finish, 160);
+  }
+
+  $('browse').addEventListener('click', browse);
+  $('dismiss').addEventListener('click', () => dismiss());
+  gallery.addEventListener('cancel', e => { e.preventDefault(); dismiss(); });
+  gallery.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); dismiss(); }
+  });
+  gallery.addEventListener('click', e => { if (e.target === gallery) dismiss(); });
+  input.addEventListener('input', search);
+  input.addEventListener('keydown', e => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter') results.firstElementChild?.click();
+    if (e.key === 'ArrowDown') { e.preventDefault(); results.firstElementChild?.focus(); }
+  });
+  $('clear').addEventListener('click', () => {
+    input.value = '';
+    search();
+    input.focus();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+    const arrow = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (e.target.closest('.action, .choice')) {
+      const item = e.target;
+      const set = item.parentElement;
+      const choices = [...set.children];
+      let index = choices.indexOf(item);
+      if (arrow) index += arrow;
+      else if (e.key === 'Home') index = 0;
+      else if (e.key === 'End') index = choices.length - 1;
+      else if (set === results && ['ArrowUp', 'ArrowDown'].includes(e.key)) {
+        const columns = getComputedStyle(results).gridTemplateColumns.split(' ').length;
+        index += columns * (e.key === 'ArrowUp' ? -1 : 1);
+        if (index < 0) { e.preventDefault(); input.focus(); return; }
+      } else return;
+      e.preventDefault();
+      const next = choices[(index + choices.length) % choices.length];
+      next.focus({ preventScroll: true });
+      next.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+    } else if (!gallery.open && arrow && pets.length > 1) {
+      e.preventDefault();
+      step(arrow);
+    }
+  });
+
+  room.classList.toggle('many', pets.length > 1);
+  $('prev').hidden = $('next').hidden = pets.length < 2;
+  $('browse').disabled = !pets.length;
+  if (pets.length) {
+    let last;
+    try { last = localStorage.getItem('desk-pets:last'); } catch { /* private browsing */ }
+    const fromLink = normalize(direct.searchParams.get('pet') || '');
+    const initial = keys.findIndex(names => names.includes(fromLink));
+    select(initial >= 0 ? initial : Math.max(0, pets.findIndex(pet => pet.id === last)));
+  } else {
+    field.setAttribute('aria-busy', 'false');
+    empty('暂时没有可展示的桌宠', false);
+  }
+})();

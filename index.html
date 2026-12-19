@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#f8f7f3">
+  <meta name="description" content="和 Paddi、水豚噜噜一起玩，点一点、拖一拖，看看它们的小动作。">
+  <title>桌宠图鉴</title>
+  <link rel="canonical" href="https://jiangshr-mjl.github.io/pets/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:site_name" content="桌宠图鉴">
+  <meta property="og:title" content="桌宠图鉴">
+  <meta property="og:description" content="和 Paddi、水豚噜噜一起玩，点一点、拖一拖，看看它们的小动作。">
+  <meta property="og:url" content="https://jiangshr-mjl.github.io/pets/">
+  <meta property="og:image" content="https://jiangshr-mjl.github.io/pets/web/share.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="桌宠图鉴，Paddi 拿着雪糕，水豚噜噜举着奶茶">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" type="image/svg+xml" href="./web/icon.svg">
+  <link rel="stylesheet" href="./web/style.css">
+  <script defer src="./web/catalog.js"></script>
+  <script defer src="./web/player.js"></script>
+  <script defer src="./web/app.js"></script>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="grid" viewBox="0 0 24 24">
+      <rect x="3" y="3.5" width="7" height="7" rx="2.25"/>
+      <rect x="14.3" y="3" width="6.8" height="6.8" rx="2.25" transform="rotate(17 17.7 6.4)"/>
+      <rect x="3" y="14" width="7" height="7" rx="2.25"/>
+      <rect x="14" y="14" width="7" height="7" rx="2.25"/>
+    </symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5.5v13m8-13v13" stroke-width="3.6"/></symbol>
+    <symbol id="play" viewBox="0 0 24 24"><path d="M7 5.5Q7 4 8.4 4.8l11 6.4q1.3.8 0 1.6l-11 6.4Q7 20 7 18.5z" fill="currentColor"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4m6 0h4a1 1 0 0 1 1 1v4m0 6v4a1 1 0 0 1-1 1h-4m-6 0H5a1 1 0 0 1-1-1v-4"/></symbol>
+    <symbol id="collapse" viewBox="0 0 24 24"><path d="M9 4v4a1 1 0 0 1-1 1H4m16 0h-4a1 1 0 0 1-1-1V4m0 16v-4a1 1 0 0 1 1-1h4M4 15h4a1 1 0 0 1 1 1v4"/></symbol>
+    <symbol id="left" viewBox="0 0 24 24"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></symbol>
+    <symbol id="right" viewBox="0 0 24 24"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></symbol>
+    <symbol id="search" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></symbol>
+    <symbol id="cross" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="check" viewBox="0 0 24 24"><path d="m4.5 12 5 5 10-10"/></symbol>
+    <symbol id="love" viewBox="0 0 24 24"><path d="M12 21C9 18 1.7 13.6 1.7 7.7c0-5.3 6.9-7.6 10.3-2.4C15.5.1 22.3 2.4 22.3 7.7 22.3 13.6 15 18 12 21Z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="spark" viewBox="0 0 24 24"><path d="M12 1C11 8 9 10 2 12c7 1.5 9 4 10 11 1-7 3-9.5 10-11C15 10 13 8 12 1Z" fill="currentColor" stroke="none"/></symbol>
+  </svg>
+  <main class="room">
+    <header class="topbar">
+      <button type="button" id="browse" class="library" aria-haspopup="dialog" aria-controls="gallery">
+        <svg aria-hidden="true"><use href="#grid"></use></svg>全部桌宠
+      </button>
+      <div class="utility">
+        <button type="button" id="autonomy" class="round" aria-label="暂停自由活动" title="暂停自由活动" disabled>
+          <svg aria-hidden="true"><use href="#pause"></use></svg>
+        </button>
+        <button type="button" id="fullscreen" class="round" aria-label="全屏" title="全屏" hidden>
+          <svg aria-hidden="true"><use href="#expand"></use></svg>
+        </button>
+      </div>
+    </header>
+
+    <section class="arena" aria-label="桌宠互动区">
+      <div id="field" class="field" aria-busy="true">
+        <div id="actor" class="actor" hidden>
+          <div class="shade"></div>
+          <button type="button" class="pet" id="pet" aria-label="逗逗桌宠">
+            <canvas id="art" width="192" height="208" aria-hidden="true"></canvas>
+          </button>
+          <h1 class="name" id="pet-name" dir="auto"></h1>
+        </div>
+        <div id="effects" aria-hidden="true"></div>
+      </div>
+      <button type="button" id="prev" class="switch round" aria-label="上一只" hidden>
+        <svg aria-hidden="true"><use href="#left"></use></svg>
+      </button>
+      <button type="button" id="next" class="switch round" aria-label="下一只" hidden>
+        <svg aria-hidden="true"><use href="#right"></use></svg>
+      </button>
+      <div class="message" id="initial" role="status" hidden>
+        <span id="initial-text"></span><button type="button" class="retry" id="retry" hidden>重试</button>
+      </div>
+      <div id="loader" role="status" aria-label="正在载入桌宠" hidden><i></i><i></i><i></i></div>
+    </section>
+
+    <nav id="dock" class="dock" aria-label="桌宠动作" hidden>
+      <button type="button" id="earlier" class="strip-arrow" aria-label="向前浏览动作" hidden>
+        <svg aria-hidden="true"><use href="#left"></use></svg>
+      </button>
+      <div id="actions" class="actions"></div>
+      <div class="scroll-position" aria-hidden="true" hidden><i></i></div>
+      <button type="button" id="later" class="strip-arrow" aria-label="向后浏览动作" hidden>
+        <svg aria-hidden="true"><use href="#right"></use></svg>
+      </button>
+    </nav>
+    <div class="announce" id="announcement" aria-live="polite" aria-atomic="true"></div>
+    <div class="notice" id="notice" role="status" hidden></div>
+  </main>
+
+  <dialog id="gallery" aria-labelledby="gallery-heading">
+    <div class="gallery-inner">
+      <div class="gallery-head">
+        <h2 id="gallery-heading">全部桌宠</h2>
+        <button type="button" class="round close" id="dismiss" aria-label="关闭图鉴">
+          <svg aria-hidden="true"><use href="#cross"></use></svg>
+        </button>
+      </div>
+      <div class="search-box">
+        <svg aria-hidden="true"><use href="#search"></use></svg>
+        <input id="query" type="search" aria-label="搜索桌宠" placeholder="搜索桌宠" autocomplete="off" maxlength="120" spellcheck="false">
+        <button type="button" id="clear" aria-label="清空搜索" hidden><svg aria-hidden="true"><use href="#cross"></use></svg></button>
+      </div>
+      <div id="results" class="results" role="group" aria-label="桌宠列表"></div>
+      <p class="empty" id="no-results" role="status" hidden>没有找到这只桌宠</p>
+    </div>
+  </dialog>
+  <noscript>请启用 JavaScript 后与桌宠互动。</noscript>
+</body>
+</html>
