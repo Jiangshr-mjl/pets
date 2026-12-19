@@ -9,6 +9,7 @@
   const $ = id => document.getElementById(id);
   const room = document.querySelector('.room');
   const dock = $('dock'), strip = $('actions'), field = $('field'), gallery = $('gallery');
+  const download = $('download'), install = $('install'), copyPath = $('copy-path');
   const positionBar = dock.querySelector('.scroll-position');
   const input = $('query'), results = $('results');
   const compact = matchMedia('(max-width: 760px), (pointer: coarse)');
@@ -32,6 +33,66 @@
     button.setAttribute('aria-label', title);
     button.title = title;
   }
+
+  if (/^Win/i.test(navigator.userAgentData?.platform || navigator.platform)) {
+    $('install-path').textContent = '%USERPROFILE%\\.codex\\pets';
+  }
+
+  function hideInstall(restoreFocus = false) {
+    if (install.hidden) return;
+    install.hidden = true;
+    download.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) download.focus({ preventScroll:true });
+  }
+
+  // Keep the link bound to the displayed character, including failed or superseded switches.
+  function syncDownload() {
+    hideInstall();
+    const pet = pets[current], pack = pet?.download;
+    const available = pack && /^[A-Za-z0-9_-]+-Codex-V[1-9]\.zip$/.test(pack.file);
+    download.hidden = !available;
+    download.removeAttribute('href');
+    download.removeAttribute('download');
+    if (!available) return;
+    const pending = current !== requested;
+    download.setAttribute('aria-disabled', String(pending));
+    download.setAttribute('aria-label', '下载桌宠 ' + pet.name);
+    download.title = pending ? '正在切换桌宠' : pet.name + ' · Codex ZIP · ' + (pack.bytes / 1e6).toFixed(2) + ' MB';
+    if (pending) return;
+    download.href = './downloads/' + pack.file;
+    download.download = pack.file;
+    $('install-folder').textContent = pack.id;
+    $('install-name').textContent = pet.name;
+  }
+
+  download.addEventListener('click', event => {
+    if (!download.hasAttribute('href') || event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    icon(copyPath, 'copy', '复制安装路径');
+    install.hidden = false;
+    download.setAttribute('aria-expanded', 'true');
+    $('announcement').textContent = pets[current].name + ' 的安装说明已展开';
+  });
+  $('close-install').addEventListener('click', () => hideInstall(true));
+  copyPath.addEventListener('click', async () => {
+    const target = $('install-path');
+    try {
+      await navigator.clipboard.writeText(target.textContent);
+      icon(copyPath, 'check', '路径已复制');
+      $('announcement').textContent = '已复制安装路径';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      const selection = getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      message('已选中路径，请手动复制');
+    }
+  });
+  function dismissInstall(event) {
+    if (!install.hidden && !install.contains(event.target) && !download.contains(event.target)) hideInstall();
+  }
+  document.addEventListener('pointerdown', dismissInstall, true);
+  document.addEventListener('focusin', dismissInstall);
 
   function pause(value) {
     player.pause(value);
@@ -99,6 +160,7 @@
   async function select(index, direction = 0) {
     const id = ++ticket;
     requested = index;
+    syncDownload();
     const pet = pets[index];
     clearTimeout(loadingTimer);
     $('notice').hidden = true;
@@ -114,6 +176,7 @@
         if (current < 0) empty('这只桌宠暂时无法加载', true);
         else {
           requested = current;
+          syncDownload();
           message('加载失败，已保留当前桌宠');
         }
       }
@@ -128,6 +191,7 @@
     if (id !== ticket) return;
     const first = current < 0;
     current = index;
+    syncDownload();
     stopThumbnail?.();
     player.setPet(pet, sheet);
     renderActions(pet, sheet);
@@ -379,6 +443,11 @@
   });
   document.addEventListener('keydown', e => {
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.key === 'Escape' && !install.hidden) {
+      e.preventDefault();
+      hideInstall(true);
+      return;
+    }
     const arrow = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
     if (e.target.closest('.action, .choice')) {
       const item = e.target;
