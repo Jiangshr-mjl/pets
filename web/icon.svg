@@ -1,38 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="brand">
   <title id="brand">Pets</title>
   <style>
-    .tiny { display:none }
-    @media (max-width:23px) {
-      .full { display:none }
-      .tiny { display:inline }
+    @media (max-width: 30px) {
+      #shine { display: none }
+      #type { fill: #ffcf50; stroke-width: 6.2 }
     }
   </style>
-  <g stroke-linejoin="round" stroke-linecap="round">
-    <path fill="#ffbd59" stroke="#4a2b21" stroke-width="5"
-      d="M5 59C5 41 7 6 16 5Q24 2 43 18C57 15 71 15 85 18Q104 2 112 5C121 6 123 41 123 59V94Q123 122 94 122H34Q5 122 5 94Z"/>
-    <path fill="#fff0c9" d="M8 83Q8 62 31 62Q48 62 55 54Q64 43 73 54Q80 62 97 62Q120 62 120 83V94Q120 119 94 119H34Q8 119 8 94Z"/>
-    <g class="full">
-      <path fill="#f28561" d="M15 32Q15 14 19 14Q22 13 33 22Q23 25 15 32M113 32Q113 14 109 14Q106 13 95 22Q105 25 113 32"/>
-      <path fill="#eb8b36" d="M50 19.7L54 26Q57 30 58 24L57 19.1ZM61 19L62 27Q64 33 66 27L67 19ZM71 19.1L70 24Q71 30 74 26L78 19.7Z"/>
-      <g fill="#48271c">
-        <ellipse cx="39" cy="41.5" rx="5.8" ry="7.5"/>
-        <ellipse cx="89" cy="41.5" rx="5.8" ry="7.5"/>
-        <path d="M59 43Q59 41 64 41T69 43Q69 46 64 48Q59 46 59 43"/>
-      </g>
-      <g fill="#fff"><circle cx="37.5" cy="39" r="1.8"/><circle cx="87.5" cy="39" r="1.8"/></g>
-      <path fill="none" stroke="#48271c" stroke-width="3.8" d="M54 49Q58 56 64 48Q70 56 74 49"/>
-      <path fill="none" stroke="#f58d62" stroke-width="6.5" d="M23 52L31 51M97 51L105 52"/>
-      <g fill="none" stroke="#47251a" stroke-width="9.2">
-        <path d="M19 105L17 73C40 65 41 92 19 92"/>
-        <path stroke-width="7.8" d="M46 95L62 91C62 78 42 79 43 95C44 108 55 110 62 103"/>
-        <path stroke-width="8.6" d="M77 73L76.5 96Q76 109 85 105M72 84L85 83"/>
-        <path stroke-width="8" d="M110 84C95 77 89 91 102 94C120 98 108 113 95.5 104"/>
-      </g>
+  <defs>
+    <linearGradient id="honey" x2="0" y2="1">
+      <stop stop-color="#ffe68a"/>
+      <stop offset=".55" stop-color="#ffcd54"/>
+      <stop offset="1" stop-color="#ffac31"/>
+    </linearGradient>
+  </defs>
+  <g transform="matrix(1 0 0 1.06 0 -3)">
+    <path fill="#49271e" d="M59 65H77V86H59ZM81 55H94L107 87H81Z"/>
+    <g id="type" fill="url(#honey)" stroke="#49271e" stroke-width="5.6" stroke-linejoin="round" fill-rule="evenodd">
+      <path d="M10 93 4 38Q3 28 11 25C31 18 45 27 44 48C43 66 34 75 24 76L25 91C26 105 11 106 10 93ZM20 61C31 59 32 37 18 39Z"/>
+      <path d="M66 79C73 87 65 101 51 101C38 101 33 89 33 73C33 56 40 41 54 41C67 41 72 54 69 67C68 73 55 73 48 75C50 85 60 71 66 79ZM47 64 58 61C59 47 47 49 47 64Z"/>
+      <path d="M72 45 73 32C74 19 90 19 89 33L88 45H91C101 45 99 61 92 61H87L86 77C86 83 94 78 95 87C97 99 82 103 73 97Q68 93 69 81L71 61C61 61 61 45 72 45Z"/>
+      <path d="M117 44C129 48 123 64 116 61C112 60 108 58 108 62C108 67 124 69 124 83C124 95 116 103 103 103C85 103 85 81 98 85C103 87 108 89 108 85C108 81 92 78 92 62C92 47 103 39 117 44Z"/>
     </g>
-    <g class="tiny" fill="#422217">
-      <path d="M32 32h12v16H32zm52 0h12v16H84z"/>
-      <path fill="none" stroke="#422217" stroke-width="7" d="M56 44Q64 55 72 44"/>
-      <path fill-rule="evenodd" d="M8 64H32V88H16V104H8ZM16 72V80H24V72ZM40 72H64V93H48V97H64V104H40ZM48 79V86H56V79ZM80 64H72V96Q72 104 80 104H88V96H80V80H88V72H80ZM96 72H120V79H104V85H120V104H96V97H112V92H96Z"/>
-    </g>
+    <path id="shine" d="M10 38Q9 31 16 30M42 55Q44 49 50 48M79 35L79.5 31M100 55Q103 49 110 50" stroke="#fff5c4" stroke-width="3.5" stroke-linecap="round" fill="none"/>
   </g>
 </svg>
