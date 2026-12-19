@@ -66,7 +66,7 @@
     if (!available) return;
     download.setAttribute('aria-disabled', String(pending));
     download.setAttribute('aria-label', '下载桌宠 ' + pet.name);
-    download.title = pending ? '正在切换桌宠' : pet.name + ' · Codex ZIP · ' + (pack.bytes / 1e6).toFixed(2) + ' MB';
+    download.title = pending ? '正在切换桌宠' : '下载 ' + pet.name + ' · Codex ZIP · ' + (pack.bytes / 1e6).toFixed(2) + ' MB';
     if (pending) return;
     download.href = './downloads/' + pack.file;
     download.download = pack.file;

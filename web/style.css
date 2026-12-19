@@ -66,14 +66,8 @@ svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; s
 .utility { gap: 8px; margin-inline-end: -10px; }
 .round { width: 46px; height: 46px; border-radius: 50%; }
 .utility .round { color: #594f46; }
-.download {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px; margin-inline: 6px 10px;
-  min-height: 44px; padding-inline: 17px; border-radius: 16px; background: var(--honey); color: #513620;
-  text-decoration: none; font-size: 15px; font-weight: 600; white-space: nowrap; user-select: none;
-  touch-action: manipulation; transition: transform .2s var(--ease), background-color .18s, opacity .16s;
-}
-.download svg { width: 20px; height: 20px; stroke-width: 2.15; transition: transform .22s var(--ease); }
-.download:active { transform: scale(.96); }
+.download { text-decoration: none; user-select: none; touch-action: manipulation; }
+.download svg { transition: transform .22s var(--ease); }
 .download[aria-disabled="true"] { opacity: .55; cursor: progress; }
 #install {
   position: absolute; inset: calc(100% + 12px) 0 auto auto; width: min(348px, 100%);
@@ -268,9 +262,8 @@ svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; s
 .choice:only-child svg { top: calc(50% - 10px); right: 20px; }
 .empty { text-align: center; padding: 36px 0; color: var(--muted); }
 @media (hover: hover) and (pointer: fine) {
-  .download[href]:hover { background: #ffda8c; }
   .download[href]:hover svg { transform: translateY(1.5px); }
-  .library:hover, .round:not(:disabled):hover { background-color: var(--quiet); }
+  .library:hover, .round:not(:disabled, [aria-disabled="true"]):hover { background-color: var(--quiet); }
   .strip-arrow:not(:disabled):hover { color: var(--focus); }
   .action:not([aria-pressed="true"]):hover, .choice:not([aria-current="true"]):hover { background-color: #f6f3ed; color: var(--ink); }
   .action:hover canvas { transform: translateY(-3px) scale(1.075); }
@@ -301,9 +294,6 @@ svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; s
   .results { grid-template-columns: repeat(auto-fit, minmax(min(112px, 100%), 1fr)); }
 }
 @media (max-width: 500px) {
-  .download { margin-inline: 5px 6px; padding-inline: 12px; gap: 6px; border-radius: 15px; }
-  .download-extra { display: none; }
-  .download svg { width: 19px; height: 19px; }
   #install { right: -5px; width: min(348px, 100% + 10px); padding-inline: 17px; }
 }
 @media (max-width: 350px) {
@@ -311,14 +301,9 @@ svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; s
   .library { padding-right: 5px; gap: 6px; }
   .utility { gap: 0; }
   .utility .round { width: 44px; }
-  .download { margin-inline: 2px 4px; padding-inline: 10px; }
   #install { right: -10px; width: calc(100% + 20px); }
   #install p { font-size: 14px; }
   .destination code { font-size: 13px; }
-}
-@media (max-width: 300px) {
-  .download { width: 44px; }
-  .download > span { display: none; }
 }
 @media (max-height: 600px) {
   :root { --gap: 4px; --name-size: 26px; --thumb: 43px; --action-height: 85px; --action-width: 74px; }
